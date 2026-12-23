@@ -663,6 +663,8 @@ function applyAll(r,pick){for(let i=0;i<300;i++){run(r);const f=r.F.find(f=>f.re
 const past=r=>!!r.gr&&!!r.yr&&r.yr<r.gr,hide=r=>!oldYears&&past(r)&&!r.old1; // old1: 올해 기록이 없는 파일에서 온 것
 // 파일마다 학년이 다를 수 있어 기록마다 그 파일의 학년을 적어 둔다
 function mark(d,file=""){const A=["recs","vols","atts","blanks"].flatMap(k=>d[k]||[]),o=!!d.grade&&A.length>0&&A.every(r=>r.yr&&r.yr<d.grade);for(const r of A){r.gr=d.grade||0;r.old1=o;r.file=file;}return d;}
+// 학년, 반, 번호 순서. 번호가 없으면 파일 순서 그대로 둔다
+const byNo=(x,y)=>(+x.gr||0)-(+y.gr||0)||(+x.cls||0)-(+y.cls||0)||(+x.num||0)-(+y.num||0);
 const who=r=>[r.gr&&D.grades>1?r.gr+"학년":"",r.cls&&D.multi?r.cls+"반":"",r.num?r.num+"번":"",/^\d+$/.test(r.name)?r.name+"번":r.name].filter(Boolean).join(" ");
 const where=r=>[D.years>1&&r.yr?r.yr+"학년":"",r.area,r.sub].filter(Boolean).join(" ");
 function chg(f){
@@ -712,12 +714,12 @@ function draw(){
   for(const f of sheet){const k="S"+[f.lv,f.type,f.area==="봉사"?f.sub:"",f.area,f.area==="교과 세특"?f.sub:"",f.msg.replace(/^\S+( \S+)? 학생과/,"다른 학생과")].join("|");if(!G.has(k))G.set(k,{f:{...f,rep:null},L:[],sheet:true,subs:new Set()});const g=G.get(k);g.L.push(f);g.subs.add(f.sub||f.area);}
   const big=[...G.values()].filter(g=>new Set(g.L.map(who)).size>=4).sort((a,b)=>(a.f.lv==="see")-(b.f.lv==="see")||b.L.length-a.L.length),inBig=new Set();
   big.forEach(g=>g.L.forEach(x=>inBig.add(g.sheet?x:x.id+key(g.f))));
-  const P=new Map(),person=x=>{const k=[x.gr,x.cls,x.num,x.name].join("|");if(!P.has(k))P.set(k,{who:who(x),rec:[],sh:[]});return P.get(k);};
+  const P=new Map(),person=x=>{const k=[x.gr,x.cls,x.num,x.name].join("|");if(!P.has(k))P.set(k,{x,who:who(x),rec:[],sh:[]});return P.get(k);};
   D.all.filter(x=>!hide(x)).forEach(person);
   show.forEach(r=>{const F=r.F.filter(f=>f.a<0||!inBig.has(r.id+key(f)));person(r)[F.length?"rec":"none"]?.push([r,F]);});
   sheet.forEach(f=>{if(!inBig.has(f))person(f).sh.push(f);});
   const s=sumBox(show,sheet),names=g=>{const W=[...new Set(g.L.map(who))];return W.slice(0,40).join(", ")+(W.length>40?` 외 ${W.length-40}명`:"");};
-  const L=[...P.values()],bad=L.filter(p=>p.rec.length||p.sh.length);
+  const L=[...P.values()].sort((a,b)=>byNo(a.x,b.x)),bad=L.filter(p=>p.rec.length||p.sh.length);
   o.innerHTML=`<div class="sum">${s.html}<div class="meter">학생 <strong>${P.size}</strong>명${show.length?`, 글 <strong>${show.length}</strong>개`:""}<div class="soft">${esc(D.file||"붙여 넣은 표")}</div></div></div>
   <div class="row" style="margin-bottom:1.6rem">${D.ro?"":`${show.some(r=>r.F.some(f=>f.rep!=null&&f.lv==="fix"))?`<button class="big" data-do="fixAll">고칠 말이 있는 것 한 번에 고치기</button><button data-do="copyAll">`:`<button class="big" data-do="copyAll">`}${show.some(r=>r.t0)?"고친 글":"글"} 전체 복사 (엑셀에 붙여 넣기)</button>`}<button data-do="report">결과를 표로 복사</button><button data-do="print">인쇄</button>
   ${D.hasOld?`<label><input type="checkbox" id="oldy" ${oldYears?"checked":""} style="width:1.3rem;height:1.3rem;vertical-align:middle"> 지난 학년 기록도 보기</label>`:""}</div>
@@ -809,7 +811,7 @@ $("#out").addEventListener("click",e=>{
   if(k==="split"){const L=$("#txt").value.split(/\n/).filter(x=>x.trim());load({recs:L.map((t,i)=>({cls:"",num:"",name:`${i+1}번째 줄`,yr:0,area:"",sub:"",t:t.trim(),brk:[]})),split:true},"table");}
   if(k==="print")print();
   if(k==="report"){const H=["반","번호","항목","과목·날짜","구분","지금 글","바꿀 말","설명"];
-    const R=[...D.sheetShow.map(f=>[f.cls,f.num||f.name,f.area,f.sub,LV[f.lv],f.old,"",f.msg]),...D.show.flatMap(r=>r.F.map(f=>[r.cls,r.num||r.name,r.area,r.sub,LV[f.lv],f.old,f.rep===""?"(지우기)":f.rep??"",f.msg]))];
+    const R=[...D.sheetShow.map(f=>[f,f.cls,f.num||f.name,f.area,f.sub,LV[f.lv],f.old,"",f.msg]),...D.show.flatMap(r=>r.F.map(f=>[r,r.cls,r.num||r.name,r.area,r.sub,LV[f.lv],f.old,f.rep===""?"(지우기)":f.rep??"",f.msg]))].sort((a,b)=>byNo(a[0],b[0])).map(x=>x.slice(1));
     copy([H,...R].map(x=>x.map(c=>cell(String(c??""))).join("\t")).join("\n"),"결과를 복사했습니다. 엑셀에서 Ctrl + V 하세요. (학생 이름은 뺐습니다)");}
 });
 
