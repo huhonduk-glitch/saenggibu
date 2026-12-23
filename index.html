@@ -83,6 +83,7 @@ mark{color:inherit;background:none}mark.fix{text-decoration:underline wavy 2px v
 .rec{margin-bottom:2rem}
 .rec>h3,.kind{background:var(--form);border:1px solid var(--rule);padding:.5rem 1.1rem;font-weight:700}
 .rec>h3{border-top:2px solid var(--navy)}.rec>h3+.view{border-top:0}
+.moved{display:inline-block;margin:.15rem 0 .15rem .4rem;padding:.05rem .5rem;border:1px solid currentColor;color:var(--ink,#1a2a55);font-size:.9rem}
 .rec .tag{font-weight:400;color:var(--soft);font-size:.9rem;margin-left:.8rem}
 .kind{margin-top:1.2rem;font-size:1rem}.rec>h3+.kind{margin-top:0;border-top:0}
 .kind.fix{color:var(--pen)}
@@ -265,6 +266,13 @@ const col=(l,a,b)=>l.p.filter(p=>p[0]>=a&&p[0]<b).map(p=>p[1]).join("");
 const add=(r,t)=>{if(r.t)r.brk.push(r.t.length);r.t+=t;};
 const DATE=/(20\d\d)\.\s?(\d\d?)\.\s?(\d\d?)\.?/g;
 function dates(s){return [...s.matchAll(DATE)].map(m=>`${m[1]}.${m[2].padStart(2,"0")}.${m[3].padStart(2,"0")}.`);}
+// 전입생 기록 가르기. mv = {on 전입일, g 전입한 학년}. "old" 이전 학교 기록, "mix" 전입한 해라 섞였을 수 있음, "" 우리 학교 기록
+// shortcut: 학기는 PDF에서 확실히 읽히지 않아 전입한 해의 세특은 모두 "mix"다
+function movedOf(mv,r){
+  if(r.from) return r.from<mv.on?"old":"";
+  if(r.yr!==mv.g) return r.yr<mv.g?"old":"";
+  return +mv.on.slice(5,7)<3?"old":mv.on.slice(5)<"03.05."?"":"mix"; // 학년말에 왔으면 모두 이전 학교 것, 학년 첫날 왔으면 모두 우리 것
+}
 const schoolYear=d=>+d.slice(0,4)-(+d.slice(5,7)<3?1:0);
 
 // 나이스 「학교생활세부사항기록부」 PDF. pages = [줄 목록,...]. 이 양식이 아니면 null
@@ -284,6 +292,7 @@ function parseNeisPdf(pages){
       const u=l.t.trim(),n=sq(u);let m;
       if(m=u.match(/^([1-9])\. (인적|출결|수상|자격|학교폭력|창의적|교과학습|독서|행동특성)/)){st.sec=+m[1];st.cur=null;st.mode="";if(st.sec!==2)st.yr=0;continue;}
       if(st.sec===0){if(m=u.match(/^([123]) (\d+) \d+ \S+$/)){st.grade=Math.max(st.grade,+m[1]);st.was[m[1]]=+m[2];}continue;}
+      if(st.sec===1&&(m=n.match(/^(20\d\d)년(\d\d?)월(\d\d?)일삼성여자고등학교제([123])학년(?:전입학|편입학)/))) st.mv={on:`${m[1]}.${m[2].padStart(2,"0")}.${m[3].padStart(2,"0")}.`,g:+m[4]};
       // 출결 표는 제목보다 먼저 나올 수 있어 모양으로 찾는다: 학년 수업일수 + 12칸
       if(st.sec<=2&&(m=u.match(/^([123]) (\d{2,3}) ((?:[.\d]+ ?){12})(.*)$/))){atts.push({cls:st.cls,num:st.num,name:st.name,yr:+m[1],days:+m[2],n:m[3].match(/\d+/g)?.map(Number)||[],memo:m[4]});continue;}
       if(st.sec===6){
@@ -340,6 +349,10 @@ function parseNeisPdf(pages){
   for(const s of S.values()) for(const y in s.taken){
     const g="|"+(s.got[y]||[]).flatMap(k=>[k,...k.split("·")]).join("|")+"|";
     for(const r of s.taken[y]) if(r.done&&!g.includes("|"+sq(r.s)+"|")) blanks.push({cls:s.cls,num:s.num,name:s.name,was:s.was,yr:+y,sub:r.s});
+  }
+  for(const r of [...recs,...vols,...atts,...blanks]){
+    const s=S.get(r.cls+"-"+r.num+"-"+r.name);if(!s.mv) continue;
+    r.mv=movedOf(s.mv,r);r.came=s.mv.on;
   }
   return {recs:recs.filter(r=>r.t.trim()),vols,atts,blanks,printed,students:[...S.values()],grade:Math.max(...[...S.values()].map(s=>s.grade))};
 }
@@ -433,7 +446,7 @@ function splitText(s,area=""){
   const pre=s.slice(0,M[0]?.index);if(pre.trim()) P.unshift([area,pre]);
   return P.flatMap(([a,t])=>a==="교과 세특"?parseTable([["번호","내용"],["",t]],a).recs:[{cls:"",num:"",name:"",yr:0,area:a,sub:"",t:t.trim(),brk:[]}]).filter(r=>r.t.trim()).map(r=>({...r,name:"붙여 넣은 글"}));
 }
-if(typeof module!=="undefined") module.exports={splitText,pdfLines,parseNeisPdf,parseTsv,parseTable,AREAS,dates,areaOf,sq};
+if(typeof module!=="undefined") module.exports={movedOf,splitText,pdfLines,parseNeisPdf,parseTsv,parseTable,AREAS,dates,areaOf,sq};
 
 // 점검 규칙. 근거: 2026 기재요령(고) · 2026-2학기 작성 연수 자료 · 붙임2 대체 표현 · 2026-12-22 2학년 점검 때 확정한 판단
 if(typeof module!=="undefined") globalThis.AREAS=require("./parse.js").AREAS;
@@ -619,7 +632,7 @@ const linked=v=>/1인\s*1역/.test(v.t)||/자율·?자치|\((?:동아리|진로)
 const realDate=s=>{const [y,m,d]=s.split(".").map(Number),t=new Date(y,m-1,d);return t.getMonth()===m-1&&t.getDate()===d;};
 // 표(엑셀·PDF)에서만 할 수 있는 점검. 돌려주는 것: {who, area, sub, lv, type, old, msg}
 function checkSheet(d){
-  const out=[],put=(r,area,sub,lv,type,old,msg)=>out.push({cls:r.cls,num:r.num,name:r.name,yr:r.yr,gr:r.gr,old1:r.old1,page:r.page,area,sub,lv,type,old,msg});
+  const out=[],put=(r,area,sub,lv,type,old,msg)=>out.push({cls:r.cls,num:r.num,name:r.name,yr:r.yr,gr:r.gr,old1:r.old1,page:r.page,mv:r.mv,area,sub,lv,type,old,msg});
   const N=s=>s.replace(/[\s().,·'"’‘]|자율자치활동/g,""),G=new Map();
   for(const v of d.vols){
     const k=[v.cls,v.num,v.name].join("|");if(!G.has(k))G.set(k,[]);G.get(k).push(v);
@@ -645,7 +658,7 @@ function checkSheet(d){
     }
     // 정규 봉사 빠짐: 3학년은 일정이 달라 빼고, 출력일 전에 끝난 1학기 것만 본다
     const v=V.at(-1);
-    if((v.gr||d.grade)<3&&V.some(x=>x.from>="2026.03"))for(const p of VOLS) if(p[0]<"2026.08"&&(!d.printed||p[0]<d.printed)&&!V.some(x=>x.from===p[0]&&p[3].test(x.t))&&!V.some(x=>x.from===p[0]&&/자율·?자치/.test(x.t))) put({...v,yr:v.gr||d.grade},"봉사",p[0],"see",VOL,`${p[0]} ${p[1]}`,"기록이 보이지 않습니다. 결석해서 참여하지 않았으면 그대로 두세요.");
+    if((v.gr||d.grade)<3&&V.some(x=>x.from>="2026.03"))for(const p of VOLS) if(p[0]<"2026.08"&&!(v.came>p[0])&&(!d.printed||p[0]<d.printed)&&!V.some(x=>x.from===p[0]&&p[3].test(x.t))&&!V.some(x=>x.from===p[0]&&/자율·?자치/.test(x.t))) put({...v,yr:v.gr||d.grade,mv:""},"봉사",p[0],"see",VOL,`${p[0]} ${p[1]}`,"기록이 보이지 않습니다. 결석해서 참여하지 않았으면 그대로 두세요.");
   }
   for(const a of d.atts) if(/개근/.test(a.memo)&&a.n.some(x=>x>0)) put(a,"출결","","fix",ETC,"개근","결석·지각·조퇴·결과가 있는데 ‘개근’으로 되어 있습니다.");
   for(const b of d.blanks) put(b,"교과 세특",b.sub,"fix",ETC,"(빈칸)","성적은 있는데 세특이 비어 있습니다.");
@@ -666,7 +679,7 @@ const uniq=L=>[...new Set(L.filter(Boolean).flatMap(x=>x.split(", ")))].join(", 
 function inClass(row,cls){const G=row[5],m=cls?G.filter(g=>g[0].includes(+cls)):[];return uniq((m.length?m:G).map(g=>g[1]));}
 // 기록 하나의 담당. 지난 학년 기록은 그때 학년도와 그때 반(was)으로 찾는다
 function staffOf(r){
-  if(r.area!=="교과 세특"||!r.sub||!r.gr) return "";
+  if(r.area!=="교과 세특"||!r.sub||!r.gr||r.mv==="old") return ""; // 이전 학교 과목은 우리 담당이 아니다
   const g=r.yr||r.gr,y=2026-(r.gr-g),cls=g===r.gr?r.cls:r.was?.[g],find=s=>STAFF.filter(x=>x[0]===y&&x[1]===g&&sj(x[3])===sj(s));
   let R=find(r.sub);if(!R.length) R=r.sub.split("·").flatMap(find);
   const by=[1,2].map(k=>uniq(R.filter(x=>x[2]===k).map(x=>inClass(x,cls)))),set=s=>s.split(", ").sort().join();
@@ -709,6 +722,9 @@ function mark(d,file=""){const A=["recs","vols","atts","blanks"].flatMap(k=>d[k]
 // 학년, 반, 번호 순서. 번호가 없으면 파일 순서 그대로 둔다
 const byNo=(x,y)=>(+x.gr||0)-(+y.gr||0)||(+x.cls||0)-(+y.cls||0)||(+x.num||0)-(+y.num||0);
 const who=r=>[r.gr&&D.grades>1?r.gr+"학년":"",r.cls&&D.multi?r.cls+"반":"",r.num?r.num+"번":"",/^\d+$/.test(r.name)?r.name+"번":r.name].filter(Boolean).join(" ");
+// 전입생 기록은 이전 학교 기준이 달랐을 수 있어 따로 표시한다
+const MV={old:["전입자료","이전 학교 기록이라 우리 학교와 기준이 다를 수 있습니다."],mix:["전입한 해 기록","이전 학교 내용이 섞여 있을 수 있습니다."]};
+const whereH=(r,tail="")=>esc(where(r)+tail)+(MV[r.mv]?` <span class="moved"><b>${MV[r.mv][0]}</b> ${MV[r.mv][1]}</span>`:"");
 const where=r=>{const t=staffOf(r);return [D.years>1&&r.yr?r.yr+"학년":"",r.area,r.sub].filter(Boolean).join(" ")+(t?`, 담당 ${t}`:"");};
 function chg(f){
   if(f.type==="글자 수"||f.old==="(빈칸)") return `<span class="chg">${f.type==="글자 수"?"글자 수가 넘쳤습니다":"세특이 비어 있습니다"}</span>`;
@@ -735,7 +751,7 @@ function sumBox(recs,extra=[]){
 }
 function recCard(r,i,only){
   const can=r.F.some(f=>f.rep!=null&&f.lv==="fix"),multi=!only;
-  return `<div class="rec" data-r="${i}">${multi?`<h3>${esc(who(r))} <span class="tag">${esc(where(r))}, ${Math.ceil(r.bytes/3)}자</span></h3>`:""}
+  return `<div class="rec" data-r="${i}">${multi?`<h3>${esc(who(r))} <span class="tag">${whereH(r,`, ${Math.ceil(r.bytes/3)}자`)}</span></h3>`:""}
   ${view(r)}
   <div class="row">${can?`<button class="${only?"big":""}" data-do="all">고칠 말이 있는 것 한 번에 고치기</button>`:""}<button class="${only&&!can?"big":""}" data-do="copy">${r.t0?"고친 글 복사":"글 복사"}</button>${r.t0?`<button class="plain" data-do="undo">처음 글로 되돌리기</button>`:""}</div>
   ${kinds(r.F.map((f,k)=>[f,item(f,(f.rep!=null?`<button class="sm" data-do="one" data-f="${k}">고치기</button>`:"")+(f.a>=0?`<button class="sm plain" data-do="skip" data-f="${k}">그대로 둠</button>`:""))]))}</div>`;
@@ -752,9 +768,9 @@ function draw(){
   }
   const show=D.recs.filter(r=>!hide(r)),sheet=D.sheet.filter(f=>!hide(f));
   // 네 명 이상에게 똑같이 나온 것은 한 줄로 묶는다
-  const G=new Map(),key=f=>[f.lv,f.type,f.rep==null&&f.area?"":f.old,f.rep,f.msg,f.area==="교과 세특"&&f.a==null?f.sub:""].join("|");
-  for(const r of show) for(const f of r.F) if(f.a>=0){const k=key(f);if(!G.has(k))G.set(k,{f,L:[],recs:new Set(),subs:new Set()});const g=G.get(k);g.L.push(r);g.recs.add(r);g.subs.add(r.sub||r.area);}
-  for(const f of sheet){const k="S"+[f.lv,f.type,f.area==="봉사"?f.sub:"",f.area,f.area==="교과 세특"?f.sub:"",f.msg.replace(/^\S+( \S+)? 학생과/,"다른 학생과")].join("|");if(!G.has(k))G.set(k,{f:{...f,rep:null},L:[],sheet:true,subs:new Set()});const g=G.get(k);g.L.push(f);g.subs.add(f.sub||f.area);}
+  const G=new Map(),key=f=>[f.lv,f.type,f.rep==null&&f.area?"":f.old,f.rep,f.msg,f.area==="교과 세특"&&f.a==null?f.sub:"",f.mv].join("|");
+  for(const r of show) for(const f of r.F) if(f.a>=0){f.mv=r.mv||"";const k=key(f);if(!G.has(k))G.set(k,{f,L:[],recs:new Set(),subs:new Set()});const g=G.get(k);g.L.push(r);g.recs.add(r);g.subs.add(r.sub||r.area);}
+  for(const f of sheet){const k="S"+[f.lv,f.type,f.area==="봉사"?f.sub:"",f.area,f.area==="교과 세특"?f.sub:"",f.msg.replace(/^\S+( \S+)? 학생과/,"다른 학생과"),f.mv||""].join("|");if(!G.has(k))G.set(k,{f:{...f,rep:null},L:[],sheet:true,subs:new Set()});const g=G.get(k);g.L.push(f);g.subs.add(f.sub||f.area);}
   const big=[...G.values()].filter(g=>new Set(g.L.map(who)).size>=4).sort((a,b)=>(a.f.lv==="see")-(b.f.lv==="see")||b.L.length-a.L.length),inBig=new Set();
   big.forEach(g=>g.L.forEach(x=>inBig.add(g.sheet?x:x.id+key(g.f))));
   const P=new Map(),person=x=>{const k=[x.gr,x.cls,x.num,x.name].join("|");if(!P.has(k))P.set(k,{x,who:who(x),rec:[],sh:[]});return P.get(k);};
@@ -768,8 +784,8 @@ function draw(){
   ${D.hasOld?`<label><input type="checkbox" id="oldy" ${oldYears?"checked":""} style="width:1.3rem;height:1.3rem;vertical-align:middle"> 지난 학년 기록도 보기</label>`:""}</div>
   ${D.skipped?.length?`<div class="note stop" role="alert"><b>점검하지 못한 파일이 ${D.skipped.length}개 있습니다.</b>${D.skipped.map(x=>`<div>${esc(x)}</div>`).join("")}</div>`:""}${D.old1.length?`<p class="soft">${D.old1.some(Boolean)&&D.files>1?esc(D.old1.join(", "))+": ":""}올해 기록이 없는 파일이라 지난 학년 기록을 보여 드립니다. 지난 학년 기록은 심의를 거쳐 정정해야 합니다.</p>`:""}${D.hasOld&&!oldYears?`<p class="soft">올해${D.grades>1?"":`(${D.grade}학년)`} 기록만 보여 드립니다. 지난 학년 기록은 심의를 거쳐 정정해야 합니다.</p>`:""}
   ${big.length?`<div class="rec"><h3>여러 학생에게 똑같이 나온 것</h3>${kinds(big.map((g,i)=>{const n=new Set(g.L.map(who)).size;return [g.f,item({...g.f,old:g.sheet?(g.f.area==="봉사"?(g.f.sub+" 봉사"):g.f.old):g.f.old},!D.ro&&!g.sheet&&g.f.rep!=null?`<button class="sm" data-do="grp" data-g="${i}">${n}명 모두 고치기</button>`:"",`<div class="small"><b>${n}명</b> ${esc([...g.subs].slice(0,3).join(", "))}</div><details class="small"><summary>누구인지 보기</summary>${esc(names(g))}</details>`)];}))}</div>`:""}
-  ${bad.map(p=>D.ro?`<div class="rec"><h3>${esc(p.who)}</h3>${kinds([...p.sh.map(f=>[f,item({...f,rep:null},"",`<div class="small soft">${esc(where(f))}</div>`)]),...p.rec.flatMap(([r,F])=>F.map(f=>[f,item(f,"",`<div class="small soft">${esc(where(r))}${r.page?`, PDF ${r.page}쪽부터`:""}</div>${ctx(r,f)}`)]))])}</div>`
-    :(p.sh.length?`<div class="rec"><h3>${esc(p.who)}</h3>${kinds(p.sh.map(f=>[f,item({...f,rep:null},"",`<div class="small soft">${esc(where(f))}</div>`)]))}</div>`:"")+p.rec.map(([r])=>recCard(r,r.id,false)).join("")).join("")}
+  ${bad.map(p=>D.ro?`<div class="rec"><h3>${esc(p.who)}</h3>${kinds([...p.sh.map(f=>[f,item({...f,rep:null},"",`<div class="small soft">${whereH(f)}</div>`)]),...p.rec.flatMap(([r,F])=>F.map(f=>[f,item(f,"",`<div class="small soft">${whereH(r,r.page?`, PDF ${r.page}쪽부터`:"")}</div>${ctx(r,f)}`)]))])}</div>`
+    :(p.sh.length?`<div class="rec"><h3>${esc(p.who)}</h3>${kinds(p.sh.map(f=>[f,item({...f,rep:null},"",`<div class="small soft">${whereH(f)}</div>`)]))}</div>`:"")+p.rec.map(([r])=>recCard(r,r.id,false)).join("")).join("")}
   ${L.length>bad.length?`<div class="note">${big.length?"위에 묶인 것 말고는 ":""}고칠 것이 없는 학생 ${L.length-bad.length}명: ${esc(L.filter(p=>!bad.includes(p)).map(p=>p.who).join(", "))}</div>`:""}`;
   D.big=big;D.show=show;D.sheetShow=sheet;
 }
@@ -787,16 +803,16 @@ const twin=(r,t,brk)=>({...r,t,brk:[...brk||[]],skip:new Set(r.skip),t0:undefine
 function resultSheets(){
   const ban=x=>[D.grades>1&&x.gr,x.cls].filter(Boolean).join("-"),no=x=>+x.num||x.num||x.name;
   const old=f=>f.type==="글자 수"?"(글자 수)":/^ +$/.test(f.old)?`(빈칸 ${f.old.length}개)`:f.old,rep=f=>f.rep==null?"":f.rep.trim()===""?(f.rep?"한 칸만":"(지우기)"):f.rep;
-  const nm=hasNames(),A=D.sheetShow.map(f=>[f,ban(f),no(f),f.area,f.sub,...(nm?[staffOf(f)]:[]),LV[f.lv],old(f),"",f.msg]),B=[];
+  const nm=hasNames(),mc=D.all.some(r=>r.mv),mx=r=>mc?[MV[r.mv]?.[0]||""]:[],A=D.sheetShow.map(f=>[f,ban(f),no(f),f.area,f.sub,...mx(f),...(nm?[staffOf(f)]:[]),LV[f.lv],old(f),"",f.msg]),B=[];
   for(const r of D.show){
     const was=twin(r,r.t0??r.t,r.t0!=null?r.brk0:r.brk),now=twin(r,r.t,r.brk);run(was);applyAll(now,f=>f.lv==="fix");
     const a=was.t.trim(),b=now.t.trim(),left=now.F.map(f=>f.type==="글자 수"?f.msg:old(f)).join("\n");
-    for(const f of was.F)A.push([r,ban(r),no(r),r.area,r.sub,...(nm?[staffOf(r)]:[]),LV[f.lv],old(f),rep(f),f.msg]);
-    B.push([r,ban(r),no(r),r.area,r.sub,a!==b?"고침":left?"직접 확인":"그대로",a,b,Math.ceil(BLO(b)/3),left]);
+    for(const f of was.F)A.push([r,ban(r),no(r),r.area,r.sub,...mx(r),...(nm?[staffOf(r)]:[]),LV[f.lv],old(f),rep(f),f.msg]);
+    B.push([r,ban(r),no(r),r.area,r.sub,...mx(r),a!==b?"고침":left?"직접 확인":"그대로",a,b,Math.ceil(BLO(b)/3),left]);
   }
   const by=L=>L.sort((x,y)=>byNo(x[0],y[0])).map(x=>x.slice(1).map(c=>c??""));
-  return [["점검 결과",[["반","번호","항목","과목·날짜",...(nm?["담당"]:[]),"구분","찾은 곳","바꿀 말","설명"],...by(A)],[6,6,13,16,...(nm?[18]:[]),10,28,24,52]],
-    ["고친 글",[["반","번호","항목","과목·날짜","상태","처음 글",D.ro?"추천대로 고친 글 (PDF에서 뽑아 띄어쓰기가 다를 수 있음)":"추천대로 고친 글","글자 수","직접 볼 곳"],...by(B)],[6,6,13,16,8,60,60,8,28]]];
+  return [["점검 결과",[["반","번호","항목","과목·날짜",...(mc?["전입"]:[]),...(nm?["담당"]:[]),"구분","찾은 곳","바꿀 말","설명"],...by(A)],[6,6,13,16,...(mc?[13]:[]),...(nm?[18]:[]),10,28,24,52]],
+    ["고친 글",[["반","번호","항목","과목·날짜",...(mc?["전입"]:[]),"상태","처음 글",D.ro?"추천대로 고친 글 (PDF에서 뽑아 띄어쓰기가 다를 수 있음)":"추천대로 고친 글","글자 수","직접 볼 곳"],...by(B)],[6,6,13,16,...(mc?[13]:[]),8,60,60,8,28]]];
 }
 // 이 라이브러리는 칸 모양을 못 넣어서 만든 파일 안의 서식만 바꿔 끼운다 (줄 바꿈, 제목 줄 색, 제목 줄 고정)
 function xlsxBytes(sheets){
