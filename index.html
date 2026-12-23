@@ -40,14 +40,13 @@ nav button[aria-selected=true]{background:#fff;color:var(--navy);font-weight:700
 main{padding:2.2rem 2.6rem 5rem;max-width:74rem;width:100%}
 /* 붙여 넣는 칸: 생기부 서식처럼 제목 칸과 본문 칸이 붙어 있다 */
 #box{border:2px solid var(--navy)}
-.areas[hidden]{display:none}
-.areas{display:flex;border:1px solid var(--navy);margin:1.6rem 0 0;padding:0;min-width:0;background:var(--form)}
-#askmsg{margin:0;padding:.8rem 1.1rem;background:#FFF3B8;border:1px solid var(--navy);border-top:0}
+.areas{display:flex;border:0;border-top:1px solid var(--rule);border-bottom:1px solid var(--navy);margin:0;padding:0;min-width:0;background:var(--form)}
+#askmsg{margin:1.2rem 0 0;padding:.8rem 1.1rem;background:#FFF3B8;border:1px solid var(--navy)}
 .way{display:grid;grid-template-columns:9rem 1fr}
 .way+.way{border-top:1px solid var(--navy)}
 .way>b{background:var(--form);padding:1.1rem;border-right:1px solid var(--rule)}
 .way>div{padding:1rem 1.1rem}
-.way p{margin:.6rem 0 0}
+.way p{margin:.6rem 0 0}.way>.paste{padding:0;min-width:0}.way .paste p{margin:0;padding:.9rem 1.1rem}.areas small{display:block;font-weight:400;font-size:.85rem}.areas label:first-of-type{border-left:0}
 .areas>span{padding:.6rem 1.1rem;font-weight:700;white-space:nowrap}
 .areas label{flex:1 1 auto;text-align:center;border-left:1px solid var(--rule);padding:.6rem .7rem;background:#fff;cursor:pointer;white-space:nowrap}
 .areas label:hover{background:var(--form)}
@@ -154,14 +153,15 @@ section.block{margin-top:3.2rem}
   <div id="box">
    <div class="way"><b>파일로 넣기</b><div><button class="big" id="open">엑셀이나 PDF 열기</button>
     <p>여러 학생, 여러 영역이 든 합본도 그대로 넣으세요. 학생과 영역은 알아서 나눕니다. 파일을 여러 개 골라도 됩니다.</p></div></div>
-   <div class="way"><b>글로 넣기</b><textarea id="txt" aria-label="점검할 글" spellcheck="false" placeholder="여기에 글을 붙여 넣으세요 (Ctrl + V)&#10;&#10;엑셀 표는 번호, 이름이 적힌 제목 줄까지 함께 복사해 붙이세요."></textarea></div>
+   <div class="way"><b>글로 넣기</b><div class="paste"><p>어느 영역 글인지 고르고 붙여 넣으세요. 영역에 맞춰 글자 수를 확인합니다.</p>
+    <fieldset class="areas" id="areas" aria-label="어느 영역 글인가요?"></fieldset>
+    <textarea id="txt" aria-label="점검할 글" spellcheck="false" placeholder="여기에 글을 붙여 넣으세요 (Ctrl + V)&#10;&#10;여러 영역을 한꺼번에 붙일 때는 자율활동, 행동특성처럼 영역 이름을 줄 맨 앞에 적어 두면 알아서 나눕니다."></textarea></div></div>
   </div>
   <div class="row"><button id="demo">예시로 해 보기</button><button id="clear" class="plain" hidden>모두 지우기</button>
   <span class="safe">글과 파일은 이 컴퓨터 밖으로 나가지 않습니다</span>
   <input type="file" id="file" accept=".xlsx,.xls,.csv,.pdf" multiple hidden></div>
  </div>
- <fieldset class="areas" id="areas" aria-label="어느 영역 글인가요?" hidden><span>어느 영역 글인가요?</span></fieldset>
- <p id="askmsg" hidden><b>아직 글자 수는 확인하지 않았습니다.</b> 영역마다 쓸 수 있는 글자 수가 달라서, 위에서 영역을 골라야 넘쳤는지 알 수 있습니다.</p>
+ <p id="askmsg" hidden><b>아직 글자 수는 확인하지 않았습니다.</b> 영역마다 쓸 수 있는 글자 수가 달라서, 글로 넣기 칸에서 영역을 골라야 넘쳤는지 알 수 있습니다.</p>
  <div id="out" aria-live="polite"></div>
 </div>
 <div id="p2" role="tabpanel" aria-labelledby="t2" hidden></div>
@@ -416,7 +416,14 @@ function parseTable(rows,hint=""){
   out.grade||=Math.max(0,...out.recs.map(r=>r.yr||0),...out.vols.map(r=>r.yr||0),...out.atts.map(r=>r.yr||0));
   return out;
 }
-if(typeof module!=="undefined") module.exports={pdfLines,parseNeisPdf,parseTsv,parseTable,AREAS,dates,areaOf,sq};
+// 통으로 붙인 글: 줄 머리의 「자율활동」 「행동특성:」 같은 제목에서 나눈다. 제목이 없고 세특이면 「국어:」 「수학:」에서 나눈다
+function splitText(s,area=""){
+  const H=/^[ \t]*[\[<【(■□●○▶※*\-\d.]*[ \t]*((?:자율(?: ?[·,] ?자치)?|동아리|진로|봉사)(?: ?활동)?|행동특성(?: ?및 ?종합의견)?|종합의견|행특|(?:교과 ?|과)?세특|(?:과목별 ?)?세부능력 ?및 ?특기사항)(?: ?특기사항)?[ \t]*(?:\(\d+자\))?[\]>】)]*[ \t]*(?:[:：]|$)/gm;
+  const M=[...s.matchAll(H)],P=M.map((m,i)=>[areaOf(sq(m[1])+"활동"),s.slice(m.index+m[0].length,M[i+1]?.index)]);
+  const pre=s.slice(0,M[0]?.index);if(pre.trim()) P.unshift([area,pre]);
+  return P.flatMap(([a,t])=>a==="교과 세특"?parseTable([["번호","내용"],["",t]],a).recs:[{cls:"",num:"",name:"",yr:0,area:a,sub:"",t:t.trim(),brk:[]}]).filter(r=>r.t.trim()).map(r=>({...r,name:"붙여 넣은 글"}));
+}
+if(typeof module!=="undefined") module.exports={splitText,pdfLines,parseNeisPdf,parseTsv,parseTable,AREAS,dates,areaOf,sq};
 
 // 점검 규칙. 근거: 2026 기재요령(고) · 2026-2학기 작성 연수 자료 · 붙임2 대체 표현 · 2026-12-22 2학년 점검 때 확정한 판단
 if(typeof module!=="undefined") globalThis.AREAS=require("./parse.js").AREAS;
@@ -630,7 +637,7 @@ const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>(
 const LV={fix:"꼭 고치기",see:"확인하기"};
 let D=null,oldYears=false; // D = {recs, sheet, ro(읽기 전용: PDF), src}
 const area=()=>$("#areas input:checked")?.value||""; // 고르기 전에는 비워 둔다. 세특으로 짐작하면 행동특성이 300자를 넘어도 모른다
-$("#areas").insertAdjacentHTML("beforeend",Object.keys(AREAS).map(a=>`<label><input type="radio" name="a" value="${a}">${a}</label>`).join(""));
+$("#areas").insertAdjacentHTML("beforeend",Object.keys(AREAS).map(a=>`<label><input type="radio" name="a" value="${a}">${a}<small>${AREAS[a]/3}자</small></label>`).join(""));
 
 function toast(s){$("#toast").textContent=s;clearTimeout(toast.t);toast.t=setTimeout(()=>$("#toast").textContent="",3500);}
 async function copy(s,msg){
@@ -689,7 +696,7 @@ function recCard(r,i,only){
   ${kinds(r.F.map((f,k)=>[f,item(f,(f.rep!=null?`<button class="sm" data-do="one" data-f="${k}">고치기</button>`:"")+(f.a>=0?`<button class="sm plain" data-do="skip" data-f="${k}">그대로 둠</button>`:""))]))}</div>`;
 }
 function draw(){
-  const o=$("#out");$("#clear").hidden=!D;$("#areas").hidden=!D?.ask;$("#askmsg").hidden=!D?.ask||!!area();if(!D){o.innerHTML="";return;}
+  const o=$("#out");$("#clear").hidden=!D;$("#askmsg").hidden=!D?.ask||!!area();if(!D){o.innerHTML="";return;}
   if(D.src==="text"){
     const r=D.recs[0],lim=AREAS[r.area],s=sumBox(D.recs),p=lim?Math.min(100,r.bytes/lim*100):0;
     o.innerHTML=`<div class="sum">${s.html}<div class="meter ${r.bytes>lim?"over":""}"><strong>${Math.ceil(r.bytes/3)}</strong>자${lim?` / ${lim/3}자`:""} <span class="soft">(${r.bytes.toLocaleString()}바이트)</span>${lim?`<div class="bar"><i style="width:${p}%"></i></div><div class="soft">${r.area} 기준 ${lim/3}자까지</div>`:""}</div></div>
@@ -733,11 +740,12 @@ const cell=s=>/[\t\n"]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
 function fromText(){
   const s=$("#txt").value;if(!s.trim()){D=null;return draw();}
   if(s.includes("\t")||/^"[^]*"\s*\n"/.test(s)){const v=parseTsv(s),t=parseTable(v,area());t.askTable=parseTable(v).recs.some(r=>!r.area);if(t.recs.length||t.vols.length||t.atts.length)return load(mark(t),"table");}
+  const many=splitText(s,area());if(many.length>1||many[0]&&many[0].t!==s.trim())return load({recs:many,askTable:splitText(s).some(r=>!r.area)},"table");
   const L=s.split(/\n/).filter(x=>x.trim()),keep=D?.src==="text"?D.recs[0]:null;
   const r={t:s,area:area(),brk:[],skip:keep?.skip,t0:keep?.auto===s?keep.t0:undefined,auto:s};
   load({recs:[r]},"text");D.lines=L.length>1&&L.every(x=>x.trim().length>=30)?L.length:0;draw();
 }
-const reveal=()=>$(D?.ask?"#areas":"#out").scrollIntoView({block:"start"});
+const reveal=()=>$(D?.ask&&!area()?"#areas":"#out").scrollIntoView({block:"start"});
 let timer;$("#txt").addEventListener("input",()=>{clearTimeout(timer);timer=setTimeout(fromText,250);});
 $("#txt").addEventListener("paste",()=>setTimeout(()=>{clearTimeout(timer);fromText();if(D)reveal();},30));
 $("#areas").addEventListener("change",()=>{if(D?.src==="text"||D?.askTable)fromText();else if(D)load(D,D.src,D.file);});
@@ -798,7 +806,7 @@ $("#out").addEventListener("click",e=>{
   if(k==="grp"){const g=D.big[b.dataset.g];g.recs.forEach(r=>applyAll(r,f=>f.old===g.f.old&&f.rep===g.f.rep));draw();toast("모두 고쳤습니다.");}
   if(k==="fixAll"){D.show.forEach(r=>applyAll(r,f=>f.lv==="fix"));draw();toast("고쳤습니다. 문장이 자연스러운지 읽어 보세요.");}
   if(k==="copyAll")copy(D.show.map(r=>[r.num||r.name,r.area,r.sub,r.t.trim()].map(x=>cell(String(x??""))).join("\t")).join("\n"),"번호, 영역, 과목, 글 순서로 복사했습니다. 엑셀에서 Ctrl + V 하세요.");
-  if(k==="split"){const L=$("#txt").value.split(/\n/).filter(x=>x.trim());load({recs:L.map((t,i)=>({cls:"",num:"",name:`${i+1}번째 줄`,yr:0,area:"",sub:"",t:t.trim(),brk:[]}))},"table");}
+  if(k==="split"){const L=$("#txt").value.split(/\n/).filter(x=>x.trim());load({recs:L.map((t,i)=>({cls:"",num:"",name:`${i+1}번째 줄`,yr:0,area:"",sub:"",t:t.trim(),brk:[]})),split:true},"table");}
   if(k==="print")print();
   if(k==="report"){const H=["반","번호","항목","과목·날짜","구분","지금 글","바꿀 말","설명"];
     const R=[...D.sheetShow.map(f=>[f.cls,f.num||f.name,f.area,f.sub,LV[f.lv],f.old,"",f.msg]),...D.show.flatMap(r=>r.F.map(f=>[r.cls,r.num||r.name,r.area,r.sub,LV[f.lv],f.old,f.rep===""?"(지우기)":f.rep??"",f.msg]))];
