@@ -302,7 +302,7 @@ function parseNeisPdf(pages){
           if(l.x<70&&/^[123]$/.test(u)) continue;
           const d=dates(col(l,0,230)+(l.x<230?u.slice(0,30):""));
           if(l.x<200&&d.length){st.v={cls:st.cls,num:st.num,name:st.name,from:d[0],to:/ - 20/.test(u.slice(0,30))?d[1]:"",t:"",h:0,page:pi+1};st.v.yr=st.grade-(2026-schoolYear(d[0]));vols.push(st.v);}
-          if(st.v){st.v.t+=col(l,345,490);const h=col(l,490,600).trim().match(/^\d+/);if(h&&!st.v.h)st.v.h=+h[0];}
+          if(st.v){if(/\(학교\)/.test(l.t))st.v.sch=true;st.v.t+=col(l,345,490);const h=col(l,490,600).trim().match(/^\d+/);if(h&&!st.v.h)st.v.h=+h[0];}
         }
         continue;
       }
@@ -611,12 +611,23 @@ function check(t,{area="",brk=[],hasHope}={}){
 
 // 우리 학교 정규 봉사(2026학년도 1·2학년). [날짜, 이름, 시간, 반드시 들어갈 말]
 const VOLS=[["2026.03.13.","학생 봉사활동 소양 교육",1,/소양/],["2026.04.30.","학교 체육축전 후 쓰레기 분리 수거 정화 활동",1,/분리 ?수거|정화/],["2026.05.27.","지속가능한 환경보전을 위한 업사이클 캠페인",1,/업사이클/],["2026.06.05.","플라스틱 분리배출 실천 캠페인",1,/분리 ?배출/],["2026.07.15.","여름방학 전 학급 환경 정화 마무리 활동",1,/환경 ?정화/],["2026.08.10.","학교숲 및 진입로 화단 정화 활동",1,/화단|학교 ?숲/],["2026.11.10.","재활용품 수거 및 분류 환경정화 활동",1,/재활용/],["2026.11.18.","수험장 환경 조성을 위한 밝은 학교 만들기 정화 활동",2,/수험장/],["2026.12.30.","학교 축전 후 교내 환경 정리 활동",1,/환경 ?정리/]];
+// 학년도별 개학(입학)일. shortcut: 해마다 3월에 한 줄 더한다. 없는 해는 개학 전 날짜를 보지 않는다
+const OPEN={2025:"2025.03.04.",2026:"2026.03.03."};
+const BREAK=[["2025.07.19.","2025.08.10."],["2026.07.16.","2026.08.09."],["2027.01.01.","2027.01.27."]]; // 방학
+// 창체와 연계한 학교 봉사만 날짜를 본다. 개인 봉사(1365 등)는 방학이나 3. 1.에도 할 수 있다
+const linked=v=>/자율·?자치|\((?:동아리|진로)활동\)/.test(v.t)||!!v.sch&&!v.to&&VOLS.some(q=>q[3].test(v.t));
+const realDate=s=>{const [y,m,d]=s.split(".").map(Number),t=new Date(y,m-1,d);return t.getMonth()===m-1&&t.getDate()===d;};
 // 표(엑셀·PDF)에서만 할 수 있는 점검. 돌려주는 것: {who, area, sub, lv, type, old, msg}
 function checkSheet(d){
   const out=[],put=(r,area,sub,lv,type,old,msg)=>out.push({cls:r.cls,num:r.num,name:r.name,yr:r.yr,gr:r.gr,old1:r.old1,page:r.page,area,sub,lv,type,old,msg});
   const N=s=>s.replace(/[\s().,·'"’‘]|자율자치활동/g,""),G=new Map();
   for(const v of d.vols){
     const k=[v.cls,v.num,v.name].join("|");if(!G.has(k))G.set(k,[]);G.get(k).push(v);
+    const open=OPEN[v.from.slice(0,4)],md=open&&open.slice(5).split(".").map(Number);
+    if([v.from,v.to].some(x=>x&&!realDate(x))) put(v,"봉사",v.from,"fix",VOL,v.t||v.from,"달력에 없는 날짜입니다.");
+    else if(v.to&&v.to<v.from) put(v,"봉사",v.from,"fix",VOL,v.t||v.from,`끝난 날(${v.to})이 시작한 날보다 빠릅니다.`);
+    else if(linked(v)&&open&&v.from.slice(5,7)==="03"&&v.from<open) put(v,"봉사",v.from,"fix",VOL,v.t,`개학(${md[0]}. ${md[1]}.) 전 날짜입니다. 창체와 연계한 학교 봉사일 수 없으니 날짜를 고치세요.`);
+    else if(linked(v)&&!v.to&&BREAK.some(b=>b[0]<=v.from&&v.from<=b[1])) put(v,"봉사",v.from,"see",VOL,v.t,"방학 중 날짜입니다. 창체와 연계한 학교 봉사가 맞는지, 날짜가 맞는지 확인하세요.");
     if(!v.t.trim()) put(v,"봉사",v.from,"fix",VOL,v.from,"활동 내용이 비어 있습니다.");
     else if(!/자율·?자치/.test(v.t)&&BLO(v.t.trim())>AREAS["봉사"]) put(v,"봉사",v.from,"fix",VOL,v.t,"봉사 내용은 50자까지 쓸 수 있습니다.");
   }
