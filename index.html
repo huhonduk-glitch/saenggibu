@@ -655,7 +655,7 @@ function apply(r,f){
   let after=r.t.slice(f.b),before=r.t.slice(0,f.a);
   if(f.rep==="") {if(/ $/.test(before)||!before) after=after.replace(/^ /,"");}
   else after=fixJosa(f.rep,after);
-  const nt=before+f.rep+after,d=nt.length-r.t.length;r.t0??=r.t;r.brk=r.brk.filter(x=>x<=f.a||x>=f.b).map(x=>x>=f.b?x+d:x);r.t=nt;
+  const nt=before+f.rep+after,d=nt.length-r.t.length;if(r.t0==null){r.t0=r.t;r.brk0=r.brk;}r.brk=r.brk.filter(x=>x<=f.a||x>=f.b).map(x=>x>=f.b?x+d:x);r.t=nt;
 }
 // 같은 자리 밀림을 피하려고 하나 고칠 때마다 다시 점검한다
 function applyAll(r,pick){for(let i=0;i<300;i++){run(r);const f=r.F.find(f=>f.rep!=null&&pick(f));if(!f)break;const was=r.t;apply(r,f);if(r.t===was){r.skip.add(f.old+f.msg);}}run(r);}
@@ -721,7 +721,7 @@ function draw(){
   const s=sumBox(show,sheet),names=g=>{const W=[...new Set(g.L.map(who))];return W.slice(0,40).join(", ")+(W.length>40?` 외 ${W.length-40}명`:"");};
   const L=[...P.values()].sort((a,b)=>byNo(a.x,b.x)),bad=L.filter(p=>p.rec.length||p.sh.length);
   o.innerHTML=`<div class="sum">${s.html}<div class="meter">학생 <strong>${P.size}</strong>명${show.length?`, 글 <strong>${show.length}</strong>개`:""}<div class="soft">${esc(D.file||"붙여 넣은 표")}</div></div></div>
-  <div class="row" style="margin-bottom:1.6rem">${D.ro?"":`${show.some(r=>r.F.some(f=>f.rep!=null&&f.lv==="fix"))?`<button class="big" data-do="fixAll">고칠 말이 있는 것 한 번에 고치기</button><button data-do="copyAll">`:`<button class="big" data-do="copyAll">`}${show.some(r=>r.t0)?"고친 글":"글"} 전체 복사 (엑셀에 붙여 넣기)</button>`}<button data-do="report">결과를 표로 복사</button><button data-do="print">인쇄</button>
+  <div class="row" style="margin-bottom:1.6rem">${D.ro?"":`${show.some(r=>r.F.some(f=>f.rep!=null&&f.lv==="fix"))?`<button class="big" data-do="fixAll">고칠 말이 있는 것 한 번에 고치기</button><button data-do="copyAll">`:`<button class="big" data-do="copyAll">`}${show.some(r=>r.t0)?"고친 글":"글"} 전체 복사 (엑셀에 붙여 넣기)</button>`}<button data-do="xlsx">엑셀로 받기</button><button data-do="print">인쇄</button>
   ${D.hasOld?`<label><input type="checkbox" id="oldy" ${oldYears?"checked":""} style="width:1.3rem;height:1.3rem;vertical-align:middle"> 지난 학년 기록도 보기</label>`:""}</div>
   ${D.skipped?.length?`<div class="note stop" role="alert"><b>점검하지 못한 파일이 ${D.skipped.length}개 있습니다.</b>${D.skipped.map(x=>`<div>${esc(x)}</div>`).join("")}</div>`:""}${D.old1.length?`<p class="soft">${D.old1.some(Boolean)&&D.files>1?esc(D.old1.join(", "))+": ":""}올해 기록이 없는 파일이라 지난 학년 기록을 보여 드립니다. 지난 학년 기록은 심의를 거쳐 정정해야 합니다.</p>`:""}${D.hasOld&&!oldYears?`<p class="soft">올해${D.grades>1?"":`(${D.grade}학년)`} 기록만 보여 드립니다. 지난 학년 기록은 심의를 거쳐 정정해야 합니다.</p>`:""}
   ${big.length?`<div class="rec"><h3>여러 학생에게 똑같이 나온 것</h3>${kinds(big.map((g,i)=>{const n=new Set(g.L.map(who)).size;return [g.f,item({...g.f,old:g.sheet?(g.f.area==="봉사"?(g.f.sub+" 봉사"):g.f.old):g.f.old},!D.ro&&!g.sheet&&g.f.rep!=null?`<button class="sm" data-do="grp" data-g="${i}">${n}명 모두 고치기</button>`:"",`<div class="small"><b>${n}명</b> ${esc([...g.subs].slice(0,3).join(", "))}</div><details class="small"><summary>누구인지 보기</summary>${esc(names(g))}</details>`)];}))}</div>`:""}
@@ -737,6 +737,41 @@ function load(d,src,file=""){
   const all=[...D.recs,...(d.vols||[])];D.multi=new Set(all.map(r=>r.cls)).size>1;D.years=new Set([...all,...(d.atts||[])].map(r=>r.yr).filter(Boolean)).size;
   D.all=all.concat(d.atts||[]);D.grades=new Set(D.all.map(r=>r.gr).filter(Boolean)).size;D.hasOld=D.all.some(r=>past(r)&&!r.old1);D.old1=[...new Set(D.all.filter(r=>r.old1).map(r=>r.file))];
   draw();
+}
+/* 엑셀로 받기 */
+// 화면의 글은 건드리지 않게 베낀 것으로 계산한다
+const twin=(r,t,brk)=>({...r,t,brk:[...brk||[]],skip:new Set(r.skip),t0:undefined});
+function resultSheets(){
+  const ban=x=>[D.grades>1&&x.gr,x.cls].filter(Boolean).join("-"),no=x=>+x.num||x.num||x.name;
+  const old=f=>f.type==="글자 수"?"(글자 수)":/^ +$/.test(f.old)?`(빈칸 ${f.old.length}개)`:f.old,rep=f=>f.rep==null?"":f.rep.trim()===""?(f.rep?"한 칸만":"(지우기)"):f.rep;
+  const A=D.sheetShow.map(f=>[f,ban(f),no(f),f.area,f.sub,LV[f.lv],old(f),"",f.msg]),B=[];
+  for(const r of D.show){
+    const was=twin(r,r.t0??r.t,r.t0!=null?r.brk0:r.brk),now=twin(r,r.t,r.brk);run(was);applyAll(now,f=>f.lv==="fix");
+    const a=was.t.trim(),b=now.t.trim(),left=now.F.map(f=>f.type==="글자 수"?f.msg:old(f)).join("\n");
+    for(const f of was.F)A.push([r,ban(r),no(r),r.area,r.sub,LV[f.lv],old(f),rep(f),f.msg]);
+    B.push([r,ban(r),no(r),r.area,r.sub,a!==b?"고침":left?"직접 확인":"그대로",a,b,Math.ceil(BLO(b)/3),left]);
+  }
+  const by=L=>L.sort((x,y)=>byNo(x[0],y[0])).map(x=>x.slice(1).map(c=>c??""));
+  return [["점검 결과",[["반","번호","항목","과목·날짜","구분","찾은 곳","바꿀 말","설명"],...by(A)],[6,6,13,16,10,28,24,52]],
+    ["고친 글",[["반","번호","항목","과목·날짜","상태","처음 글",D.ro?"추천대로 고친 글 (PDF에서 뽑아 띄어쓰기가 다를 수 있음)":"추천대로 고친 글","글자 수","직접 볼 곳"],...by(B)],[6,6,13,16,8,60,60,8,28]]];
+}
+// 이 라이브러리는 칸 모양을 못 넣어서 만든 파일 안의 서식만 바꿔 끼운다 (줄 바꿈, 제목 줄 색, 제목 줄 고정)
+function xlsxBytes(sheets){
+  const wb=XLSX.utils.book_new();
+  for(const [n,rows,w] of sheets){const ws=XLSX.utils.aoa_to_sheet(rows);ws["!cols"]=w.map(wch=>({wch}));ws["!autofilter"]={ref:ws["!ref"]};XLSX.utils.book_append_sheet(wb,ws,n);}
+  const z=XLSX.CFB.read(new Uint8Array(XLSX.write(wb,{type:"array"})),{type:"array"});
+  const edit=(p,fn)=>{const e=XLSX.CFB.find(z,p);e.content=new TextEncoder().encode(fn(new TextDecoder().decode(new Uint8Array(e.content))));e.size=e.content.length;};
+  const xf=(i,h)=>`<xf numFmtId="0" fontId="${i}" fillId="${i&&2}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="${h}" wrapText="1"/></xf>`,font=x=>`<font>${x}<name val="맑은 고딕"/></font>`;
+  edit("/xl/styles.xml",s=>s.replace(/<fonts.*<\/fonts>/s,`<fonts count="2">${font('<sz val="10"/>')}${font('<b/><sz val="10"/><color rgb="FFFFFFFF"/>')}</fonts>`)
+    .replace(/<fills.*<\/fills>/s,'<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1A2A55"/></patternFill></fill></fills>')
+    .replace(/<cellXfs.*<\/cellXfs>/s,`<cellXfs count="2">${xf(0,"top")}${xf(1,"center")}</cellXfs>`));
+  sheets.forEach((_,i)=>edit(`/xl/worksheets/sheet${i+1}.xml`,s=>s.replace(/<c r="([A-Z]+1)"/g,'<c r="$1" s="1"').replace(/<sheetView ([^>]*)\/>/,'<sheetView $1><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView>')));
+  return new Uint8Array(XLSX.CFB.write(z,{type:"array",fileType:"zip",compression:true}));
+}
+function saveXlsx(){
+  const u=URL.createObjectURL(new Blob([xlsxBytes(resultSheets())],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})),a=document.createElement("a");
+  a.href=u;a.download=`${(D.file||"붙여 넣은 표").replace(/\.[^.]+$/,"")} 점검결과.xlsx`;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000);
+  toast("엑셀 파일을 내려받았습니다. 내려받기(다운로드) 폴더를 보세요.");
 }
 const cell=s=>/[\t\n"]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
 function fromText(){
@@ -803,16 +838,14 @@ $("#out").addEventListener("click",e=>{
   if(k==="one"){apply(r,f);run(r);sync();toast("고쳤습니다.");}
   if(k==="skip"){r.skip.add(f.old+f.msg);run(r);sync();}
   if(k==="all"){applyAll(r,f=>f.lv==="fix");sync();toast("고쳤습니다. 문장이 자연스러운지 읽어 보세요.");}
-  if(k==="undo"){r.t=r.t0;delete r.t0;r.brk=[];r.skip.clear();run(r);sync();}
+  if(k==="undo"){r.t=r.t0;delete r.t0;r.brk=r.brk0;r.skip.clear();run(r);sync();}
   if(k==="copy")copy(r.t.trim(),"복사했습니다. 나이스에서 Ctrl + V 하세요.");
   if(k==="grp"){const g=D.big[b.dataset.g];g.recs.forEach(r=>applyAll(r,f=>f.old===g.f.old&&f.rep===g.f.rep));draw();toast("모두 고쳤습니다.");}
   if(k==="fixAll"){D.show.forEach(r=>applyAll(r,f=>f.lv==="fix"));draw();toast("고쳤습니다. 문장이 자연스러운지 읽어 보세요.");}
   if(k==="copyAll")copy(D.show.map(r=>[r.num||r.name,r.area,r.sub,r.t.trim()].map(x=>cell(String(x??""))).join("\t")).join("\n"),"번호, 영역, 과목, 글 순서로 복사했습니다. 엑셀에서 Ctrl + V 하세요.");
   if(k==="split"){const L=$("#txt").value.split(/\n/).filter(x=>x.trim());load({recs:L.map((t,i)=>({cls:"",num:"",name:`${i+1}번째 줄`,yr:0,area:"",sub:"",t:t.trim(),brk:[]})),split:true},"table");}
   if(k==="print")print();
-  if(k==="report"){const H=["반","번호","항목","과목·날짜","구분","지금 글","바꿀 말","설명"];
-    const R=[...D.sheetShow.map(f=>[f,f.cls,f.num||f.name,f.area,f.sub,LV[f.lv],f.old,"",f.msg]),...D.show.flatMap(r=>r.F.map(f=>[r,r.cls,r.num||r.name,r.area,r.sub,LV[f.lv],f.old,f.rep===""?"(지우기)":f.rep??"",f.msg]))].sort((a,b)=>byNo(a[0],b[0])).map(x=>x.slice(1));
-    copy([H,...R].map(x=>x.map(c=>cell(String(c??""))).join("\t")).join("\n"),"결과를 복사했습니다. 엑셀에서 Ctrl + V 하세요. (학생 이름은 뺐습니다)");}
+  if(k==="xlsx")saveXlsx();
 });
 
 /* 금지어 · 바꿀 말 */
