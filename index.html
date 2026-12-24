@@ -279,8 +279,10 @@ const schoolYear=d=>+d.slice(0,4)-(+d.slice(5,7)<3?1:0);
 function parseNeisPdf(pages){
   const recs=[],vols=[],atts=[],blanks=[],S=new Map();let st=null,printed="";
   const FOOT=/(20\d\d)년\s*(\d+)월\s*(\d+)일\s*\d+\s*반\s*(\d+)\s*번호\s*(\d+)\s*성명\s*(\S+)/;
+  const LONG=new RegExp(FOOT.source.replace("(\\S+)","([A-Za-z][A-Za-z ]*[A-Za-z])"));
   for(const [pi,L] of pages.entries()){
-    const f=L.map(l=>l.t.match(FOOT)).find(Boolean);
+    // 이름이 길면(외국 학생) 아래 칸이 두 줄로 갈라져 한 줄에서 안 읽힌다. 이어 붙여 다시 본다
+    const one=L.map(l=>l.t.match(FOOT)).find(Boolean),f=one||L.filter(l=>l.y<60).map(l=>l.t).join("").match(LONG);
     if(!f) continue;
     printed=`${f[1]}.${f[2].padStart(2,"0")}.${f[3].padStart(2,"0")}.`;
     const id=f[4]+"-"+f[5]+"-"+f[6];
@@ -288,7 +290,7 @@ function parseNeisPdf(pages){
     if(st!==S.get(id)){st=S.get(id);st.cur=null;st.mode="";st.yr=0;}
     const mk=(area,sub)=>{const r={cls:st.cls,num:st.num,name:st.name,was:st.was,yr:st.yr,area,sub,t:"",brk:[],page:pi+1};recs.push(r);return r;};
     for(const l of L){
-      if(l.y<60&&/^(\/|\d+)$|삼성여자고등학교/.test(l.t.trim())) continue;
+      if(l.y<60&&(/^(\/|\d+)$|삼성여자고등학교/.test(l.t.trim())||!one)) continue;
       const u=l.t.trim(),n=sq(u);let m;
       if(m=u.match(/^([1-9])\. (인적|출결|수상|자격|학교폭력|창의적|교과학습|독서|행동특성)/)){st.sec=+m[1];st.cur=null;st.mode="";if(st.sec!==2)st.yr=0;continue;}
       if(st.sec===0){if(m=u.match(/^([123]) (\d+) \d+ \S+$/)){st.grade=Math.max(st.grade,+m[1]);st.was[m[1]]=+m[2];}continue;}
@@ -460,7 +462,7 @@ const WORDS=[
  ["질병관리(?:청|본부)","질병 관련 공공기관","질병관리청","공공기관"],
  ["식품의약품안전처|식약처","식품·의약 관련 공공기관","식품의약품안전처","공공기관"],
  ["경찰청","치안 관련 공공기관","경찰청","공공기관"],["보건복지부","보건 관련 공공기관","보건복지부","공공기관"],
- ["기상청","기상 관련 공공기관","기상청","공공기관"],["소방청","소방 관련 공공기관","소방청","공공기관"],
+ ["기상청","기상 관련 공공기관","기상청","공공기관"],["법무부","법무 관련 공공기관","법무부","공공기관"],["국가유산청|문화재청","국가유산 관련 공공기관","국가유산청","공공기관"],["한국소비자원","소비자 보호 관련 공공기관","한국소비자원","공공기관"],["국사편찬위원회","역사 관련 공공기관","국사편찬위원회","공공기관"],["(?:제주도|서귀포시|제주시)청","지역 행정기관","제주도청, 서귀포시청","공공기관"],["소방청","소방 관련 공공기관","소방청","공공기관"],
  ["국토교통부","교통 관련 공공기관","국토교통부","공공기관"],["고용노동부","고용 관련 공공기관","고용노동부","공공기관"],
  ["환경부(?=[가-힣]{0,2}(?:\\s|$|[,.]))(?!담|분|문)","환경 관련 공공기관","환경부","공공기관"],["농촌진흥청","농업 관련 공공기관","농촌진흥청","공공기관"],
  ["(?:국가)?인권위원회","국가 인권 기관","국가인권위원회","공공기관"],["헌법재판소","헌법 재판 기관","헌법재판소","공공기관"],
@@ -617,7 +619,7 @@ function check(t,r={}){
     else if(w.endsWith("으로")&&L>3&&[0,8].includes(BAT(w.at(-3)))&&!/[스]으로$/.test(w)) g=w.slice(0,-2)+"로";
     else if(j==="로"&&k>0&&k!==8&&!OK_WORD.test(w)&&v(s+"으로")) g=s+"으로";
     if(g) return put(a,b,"fix",TYP,"받침에 맞는 조사로 고치세요.",g);
-    if(/(?:을를|를을|은는|는은|을은|과은|와은|과과|와와|를를|을을|은은|는는|은를|은을|됨됨)$/.test(w)&&v(w.slice(0,-1))>1&&!OK_WORD.test(w)) return put(a,b,"fix",TYP,"조사가 겹쳤습니다.",w.slice(0,-1));
+    if(/(?:을를|를을|은는|는은|을은|과은|와은|과과|와와|를를|을을|은은|는는|은를|은을|됨됨)$/.test(w)&&!/[마가노고]을을$/.test(w)&&v(w.slice(0,-1))>1&&!OK_WORD.test(w)) return put(a,b,"fix",TYP,"조사가 겹쳤습니다.",w.slice(0,-1));
     if(/의[을를]$/.test(w)&&L>3&&v(w.slice(0,-2))>2&&v(w.slice(0,-1))>2&&!/[정회강논주모토심]의[을를]$/.test(w)) return put(a,b,"fix",TYP,"조사가 겹쳤습니다.",w.slice(0,-2)+(BAT(w.at(-3))>0?"을":"를"));
     // 우리 학교 생기부에 한 번도 나오지 않은 글자 묶음이 있고, 자모 하나만 바꾸면 자주 쓰는 말이 될 때만 오타로 묻는다
     if(!BI.size) return;
