@@ -94,6 +94,7 @@ mark{color:inherit;background:none}mark.fix{text-decoration:underline wavy 2px v
 .note.stop{border-color:var(--pen)}
 .lead{margin-bottom:1rem}
 details>summary{cursor:pointer}
+.sty>summary{border:1px solid var(--rule);border-top:0;padding:.75rem 1.1rem}
 #toast{position:fixed;left:50%;bottom:1.6rem;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:4px;padding:.8rem 1.4rem;font-weight:700;z-index:9;max-width:92vw}
 #toast:empty{display:none}
 /* 금지어와 바꿀 말 */
@@ -143,7 +144,7 @@ section.block{margin-top:3.2rem}
  .safe{margin-left:0}.sum{grid-template-columns:1fr}.line{grid-template-columns:repeat(2,1fr);row-gap:1.6rem}
 }
 @media(max-width:560px){.heads{grid-template-columns:1fr}.f-item{grid-template-columns:1fr}.acts{justify-content:start}.sheet tbody th{width:auto}.sheet th,.sheet td{padding:.5rem .6rem}}
-@media print{.side,#in,.acts,button,#toast{display:none!important}body{display:block}main{padding:0;max-width:none}.f-item,.view{break-inside:avoid}html{font-size:12px}}
+@media print{.side,#in,.acts,button,#toast{display:none!important}body{display:block}main{padding:0;max-width:none}.f-item,.view{break-inside:avoid}.sty::details-content{content-visibility:visible;height:auto}html{font-size:12px}}
 </style>
 </head>
 <body>
@@ -390,7 +391,7 @@ function parseTable(rows,hint=""){
       H={num:f(/^번호$|^학번$/),name:f(/^성명$|^이름$/),yr:f(/^학년$/),cls:f(/^반$/),area:f(/영역|창의적체험활동/),sub:f(/^과목(명)?$/),body:-1,date:f(/^일자|기간$/),hour:f(/^시간$/),days:f(/^수업일수$/),n,raw:r};
       H.body=n.findIndex((c,i)=>i!==H.area&&BODY.test(c));
       const a=areaOf(n[H.body]||"")||areaOf(sq(title));if(a) p.area=a;
-      H.book=/독서/.test(n[H.body]||"")||/독서활동상황/.test(sq(title));continue;
+      H.book=/독서/.test(n[H.body]||"")||/독서활동상황/.test(sq(title))||n.includes("수상명");continue;
     }
     if(m=clsOf(r)&&r.filter(c=>c.trim()).length<=2?clsOf(r):null){p.cls=+m[2];out.grade=+m[1];continue;}
     if(H&&n.includes("특기사항")&&n.filter(Boolean).length<=4){H.body=n.indexOf("특기사항");H.hour=n.indexOf("시간");continue;} // 창체 표의 둘째 제목 줄
@@ -402,7 +403,7 @@ function parseTable(rows,hint=""){
       const lab=r.filter(c=>c!==long&&c.trim()&&c.trim().length<15).map(c=>c.trim()).slice(0,3).join(" ");
       (many.length>1?many:[long]).forEach((c,i)=>out.recs.push({cls:"",num:"",name:lab||`${ri+1}번째 줄`,yr:0,area:p.area,sub:many.length>1?`${i+1}번째 글`:"",t:c.trim(),brk:[],row:ri}));continue;
     }
-    if(H.book) continue; // 독서는 도서명·저자명이라 금지어를 보지 않는다
+    if(H.book) continue; // 독서는 도서명·저자명, 수상경력은 수상명이라 금지어를 보지 않는다
     const g=k=>H[k]>=0?(r[H[k]]||"").trim():"";
     const num=g("num").replace(/\.0$/,""),name=g("name");
     if(num&&(num!==p.num||(name&&name!==p.name))){p.num=num;p.name=name;p.yr=0;p.sub="";cur=null;}
@@ -453,7 +454,7 @@ if(typeof module!=="undefined") module.exports={movedOf,splitText,pdfLines,parse
 // 점검 규칙. 근거: 2026 기재요령(고) · 2026-2학기 작성 연수 자료 · 붙임2 대체 표현 · 2026-12-22 2학년 점검 때 확정한 판단
 if(typeof module!=="undefined") globalThis.AREAS=require("./parse.js").AREAS;
 // 등급 fix = 꼭 고칠 것, see = 확인할 것
-const ORG="기관·상품 이름",CON="대회·시험·외부 실적",SCH="학교를 알 수 있는 말",TYP="오탈자·조사",FMT="문장·부호",TERM="임원 기간",VOL="봉사활동",ETC="내용 확인";
+const ORG="기관·상품 이름",CON="대회·시험·외부 실적",SCH="학교를 알 수 있는 말",TYP="오탈자·조사",FMT="문장·부호",TERM="임원 기간",VOL="봉사활동",ETC="내용 확인",STY="문체",WHO="학생 이름";
 // [찾을 말(정규식), 바꿀 말, 표에 보일 이름, 묶음]
 const WORDS=[
  ["체육대회","체육축전","체육대회","대회·행사"],["걷기대회","걷기행사","국제걷기대회","대회·행사"],
@@ -538,6 +539,16 @@ function hash(s){let a=0xdeadbeef,b=0x41c6ce57;for(const c of s){const x=c.codeP
 function seats(r,k){const g=r.yr||r.gr,y=2026-(r.gr-g),cls=g===r.gr?r.cls:r.was?.[g],c=COUNCIL?.[y+"-"+k];
   return c&&r.gr&&cls&&r.name?{full:c.full,top:c.top,has:(c.h[hash(`${y}-${k}|${g}${cls}|${r.name}`)]||"").split(",").filter(Boolean)}:null;}
 
+// 같은 반 학생 이름. 번호가 있는 표나 PDF에서만 쓴다(제목 없는 표는 과목 이름이 이름 자리에 올 수 있다)
+// shortcut: 성을 뺀 이름(‘나린이가’)은 보통 낱말과 겹쳐서 보지 않는다
+const nameOf=r=>{const n=String(r.name||"").replace(/[^가-힣]+$/,"");return r.num&&/^[가-힣]{2,4}$/.test(n)?n:"";};
+function setPeers(L){
+  const G=new Map(),key=r=>[r.gr,r.cls||r.file].join("|");
+  for(const r of L){const n=nameOf(r);if(n){if(!G.has(key(r)))G.set(key(r),new Set());G.get(key(r)).add(n);}}
+  for(const [k,s] of G) G.set(k,new RegExp("(?<![가-힣])("+[...s].sort((a,b)=>b.length-a.length).join("|")+")(?=(?:이?(?:가|는|를|와|의|도|랑|에게)|은|이|을|과|로|께서|양|군|님)?(?![가-힣])| ?학생)","g"));
+  for(const r of L) r.peers=nameOf(r)?G.get(key(r)):null;
+}
+
 function check(t,r={}){
   const {area="",brk=[],hasHope}=r;
   const F=[],B=new Set(brk),cross=(a,b)=>{for(let i=a+1;i<b;i++)if(B.has(i))return true;return false;};
@@ -580,6 +591,44 @@ function check(t,r={}){
   if(!vol){each(/국립(?!공원|대|국)[가-힣]{2,8}/g,(m,a,b)=>{if(!inBook(a,b))put(a,b,"see",ORG,"실제로 있는 기관 이름이면 ‘○○ 관련 기관’으로 바꾸세요.");});
     each(/(?<![A-Za-z])(?:NCBI(?: GEO)?|KOTRA|KITA|FDA|MSD|CDC|NIH|KBS|MBC|SBS|EBS|BBC|LG|SK)(?![A-Za-z])/g,(m,a,b)=>{if(!inBook(a,b))put(a,b,"see",ORG,"기관이나 회사 이름이면 ‘○○ 관련 기관’, ‘방송사’처럼 바꾸세요.");});}
   each(/응급의료포털|공공 ?데이터 ?포털|국가통계포털|(?:서울시 )?열린데이터 ?광장/g,(m,a,b)=>put(a,b,"see",ORG,"특정 누리집 이름입니다. ‘공공데이터 누리집’처럼 풀어 쓰세요."));
+  // 5-2) PE LOG 검사기에서 가져온 규칙(2026-12-27). 쪽수는 2026 기재요령(고), 없는 것은 점검 기준으로 정한 것
+  const around=(a,b)=>[t.slice(t.lastIndexOf(".",a-1)+1,a),(t.slice(b).match(/^[^.]*/)||[""])[0]]; // 같은 문장의 앞, 뒤
+  each(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+|[\u3040-\u30ff]+|[\u0400-\u04ff]+|[\u0600-\u06ff]+/g,(m,a,b)=>{if(!inBook(a,b))put(a,b,"fix",FMT,"한자나 외국 글자는 쓸 수 없습니다. 한글로 바꾸세요.");}); // 28쪽. 그리스 글자는 수학·과학 기호라 뺐다
+  const AI="AI가 쓴 글에 남는 기호입니다. 지우고, 내용도 직접 본 것과 맞는지 확인하세요."; // 19쪽 5-다
+  each(/\*\*(?=[가-힣A-Za-z‘'“"])|(?<=[가-힣A-Za-z’'”").])\*\*|`+/g,(m,a,b)=>put(a,b,"fix",FMT,AI,"")); // 하나를 지워도 남은 쪽을 찾게 짝을 보지 않는다
+  each(/^[ \t]*(?:#{1,6}|[-*•▪▫])[ \t]+/gm,(m,a,b)=>put(a,b,"fix",FMT,AI,""));
+  if(r.peers) each(r.peers,(m,a,b)=>{ // 점검 기준
+    const n=m[1],run=t.slice(a).match(/^[가-힣]+/)[0],v=x=>VOCAB.has(x),tail=t.slice(b);
+    if(inBook(a,b)||/(?:작가|시인|소설가|저자|화가|감독) ?$|['’"”」』》>] ?\([^)]*$/.test(t.slice(0,a))||/^ ?(?:작가|시인|의 (?:시|소설|수필|단편|작품))/.test(tail)) return;
+    const plain=n.length===2||v(n)||v(run)||/[은는이가을를의도과와로라]$/.test(n)&&["","이","을","를","의","에"].some(j=>v(n.slice(0,-1)+j)); // 이름이 보통 낱말과 같다(안정은, 이상)
+    if(plain&&!/^(?: ?학생| ?[양군](?![가-힣])|이?에게|이[가는를와의](?![가-힣]))/.test(tail)) return;
+    put(a,a+n.length,"fix",WHO,n===nameOf(r)?"글에 학생 이름이 들어 있습니다. 이름을 빼고 문장을 이어 주세요.":"같은 반 다른 학생의 이름입니다. 글이 바뀌지 않았는지 확인하고, 이름은 지우세요.");});
+  if(!vol){
+    // 다른 학교 이름(18~19쪽 3-타). shortcut: ‘가람고’처럼 ‘고’로만 줄인 이름은 ‘하고, 먹고’와 구별되지 않아 보지 않는다
+    each(/(?<![가-힣])([가-힣]{2,12}?)((?:여자|남자)?(?:고등학교|중학교|초등학교)|여자고|고교|여고|여중|과학고|외고|국제고|예고)(?=(?:[을를의에은는이가과와로도]|에서|에게|으로)?(?![가-힣])|(?:학생|출신))/g,(m,a,b)=>{
+      if(inBook(a,b)||VOCAB.has(m[0])||/^(?:우리|같은|다른|해당|인근|근처|주변|이웃|지역|관내|도내|시내|전국|여러|모든|각급|일반|특성화|자율형?|특수목적|특목|사립|공립|국립|공영형|대안|직업계?|인문계?|실업계|전문계|혁신|영재|과학|체육|예술|외국어|국제|마이스터|농업|공업|상업|여자|남자|남녀|초중|중등|예비|신입|희망|졸업|출신|모교|병설|부설|부속|가상|미래|도시|농촌|시골|외국|해외|국내|한국|북한|미국|영국|일본|중국|독일|프랑스|핀란드|덴마크|명문|유명)+$/.test(m[1])||/(?:일기|사전|입법|기상|행정|공연|호우|강수|범죄|참|잉|기)$/.test(m[1])&&m[2].length<3) return;
+      put(a,b,"fix",SCH,"다른 학교 이름도 쓸 수 없습니다. ‘다른 학교’처럼 바꾸거나 지우세요.");});
+    each(/(?<![가-힣])(?:표창(?:장|패)?|감사장|공로상)(?=(?:[을를의에은는이가과와도]|으로)?(?![가-힣]))|(?<![가-힣])[가-힣]{0,8}(?:장관|교육감|교육장|도지사|시장|군수|구청장|총장|대통령|국회의장)상(?=(?:[을를의에은는이가과와도]|으로)?(?![가-힣]))/g,(m,a,b)=>{if(!inBook(a,b))put(a,b,"fix",CON,"표창이나 감사장 같은 교외상은 받은 사실도 쓸 수 없습니다. 지우세요.");}); // 18쪽 3-다
+    // PAPS는 1등급만, 체육 관련 교과 세특에만(117, 148쪽)
+    each(/(?<![\d.])[1-5] ?등급(?!제|화)(?!으로 (?:나누|나눠|구분|분류))/g,(m,a,b)=>{
+      const [p,q]=around(a,b);if(!/PAPS|팝스|체력/.test(p+q)||/(?:내신|석차|효율|위험|수능|모의고사)[^,]{0,8}$/.test(p)) return;
+      if(m[0][0]!=="1") put(a,b,"fix",ETC,"체력평가(PAPS)는 1등급만 쓸 수 있습니다. 등급을 지우고 노력한 과정을 쓰세요.");
+      else if(area&&area!=="교과 세특"||r.sub&&!/체육|운동|스포츠|건강/.test(r.sub)) put(a,b,"fix",ETC,"체력평가(PAPS) 1등급은 체육 교과 세특에만 쓸 수 있습니다. 지우세요.");
+      else if(/종합 ?$/.test(p)) put(a,b,"see",ETC,"체력평가(PAPS) 1등급은 왕복오래달리기처럼 종목을 밝혀 쓰세요.");});
+    const see=(re,type,msg,no)=>each(re,(m,a,b)=>{if(!inBook(a,b)&&!no?.test(around(a,b).join(m[0])))put(a,b,"see",type,msg);});
+    see(/미카사|몰텐(?! ?(?:글라스|솔트))|스팔딩|요넥스|푸마|언더아머|뉴발란스|아식스|미즈노|데상트|휠라(?!이트)|룰루레몬|애플 ?워치|갤럭시 ?워치|가민(?= ?(?:워치|시계))|(?:윌슨|빅터)(?= ?(?:라켓|공|농구공|테니스|배드민턴|셔틀콕|글러브))|(?:K|케이) ?리그|프리미어 ?리그|챔피언스 ?리그|메이저 ?리그|(?<![A-Za-z])(?:KBO|NBA|MLB|EPL|W?KBL|KOVO|UEFA)(?![A-Za-z])/g,ORG,"상품이나 리그 이름이면 ‘배구공’, ‘프로축구’처럼 바꾸세요."); // 19쪽 3-타
+    see(/(?<![\d.])\d{1,3} ?[위등](?:[를을로]|으로)? ?(?=차지|기록|달성|입상|올랐|오르|오름|선정|함|하여|하며|했)|(?:준|전|공동 ?|종합 ?|최종 ?)?우승(?!국|팀|자|후보|컵| ?(?:확률|후보|팀|국가|가능성|상금))/g,CON,"대회 결과이면 지우세요. 수업이나 학급에서 한 경기이면 괜찮습니다.",/세계|국가|나라|시장|수출|수입|생산|점유|판매|매출|사망|원인|월드컵|올림픽|프로|구단/); // 18쪽 3-나
+    see(/(?<![가-힣\d])(?:\d{1,2}|[초일이삼사오]) ?단(?:을|증을|증)? ?(?=취득|승단|획득|보유|합격|땀|따고|따서|따며)|(?<![가-힣])(?:단증|품증|유단자|승단|승품)/g,CON,"단증을 딴 사실이면 지우세요. 자격과 인증은 특기사항에 쓰지 않습니다."); // 18~19쪽 3-라, 파
+    see(/수료증|임명장|당선증|(?<!공인|공동|전자|디지털|보안|서버)(?<!공인 |공동 |전자 |디지털 |보안 |서버 )인증서/g,CON,"증서를 받은 사실이면 지우고, 실제로 한 활동을 쓰세요."); // 64쪽
+    // 병명·장애: 학생 자신이나 친구 이야기일 때만. 조사하거나 배운 내용이면 넘어간다(점검 기준)
+    const topic=/환자|원인|예방|사례|조사|탐구|연구|분석|보고서|주제|소설|영화|작품|주인공|인식|편견|기전|치료제|신약|유전|에 대[해한]|관[해한련]|교구|봉사/,sick="장애나 병을 알 수 있는 말입니다. 학생 이야기이면 지우고, 참여한 모습을 쓰세요.";
+    see(/특수교육 ?대상|특수학급|도움반|장애 ?(?:학생|등급)|장애(?:가|를) (?:있|가지|가진|지닌|지니|극복)|(?:지체|시각|청각|지적|자폐성|발달|언어|뇌병변|공황|불안|조울|양극성) ?장애/g,ETC,sick,topic);
+    each(/우울증|조현병|자폐|ADHD|뇌전증|간질|소아암|백혈병|당뇨병?|천식|아토피|크론병|틱 ?장애|공황|거식증|폭식증|심장병|정신과/g,(m,a,b)=>{const [p,q]=around(a,b);if(!inBook(a,b)&&!topic.test(p+q)&&/진단|앓|투병|입원|치료|약을|병력|겪|있음에도|있으나|있지만|있어|에도 불구|(?:으로|로) 인해|극복|호전|회복|이겨|힘들/.test(q))put(a,b,"see",ETC,sick);});
+    // 문체(과장 19쪽 5-가, 부정적인 특성 158쪽, 추측은 점검 기준)
+    see(/천재적|천부적|독보적|타의 ?추종|누구보다 ?뛰어|항상 ?최고|최고의 ?(?:인재|학생)|반드시 ?성공|완벽하게 (?=이해|소화|수행|구사|해결|숙지|암기)/g,STY,"부풀린 말로 보일 수 있습니다. 직접 본 행동으로 쓰세요.",/기업|회사|제품|작가|화가|작곡가/);
+    see(/불성실|게으[르른름]|산만[하한함]|이기적(?! ?유전자)|고집이 ?세|무기력|포기하(?:고|며|는 모습)/g,STY,"부정적인 말입니다. 누가기록에 근거가 있는지 보고, 나아진 점도 함께 쓰세요.",/소설|주인공|인물|작가|화자|지식인|현대인|인간|사회|사람들|소비자|선택|개인의/);
+    each(/([가-힣]+) 것으로 ?(?:기대|확신|사료|판단|예상|생각|짐작|보|여겨)(?:됨|함|임|짐|되는 학생임)(?=\.)|장래가 ?촉망|큰 ?인물이 ?될/g,(m,a,b)=>{if(!m[1]||BAT(m[1].at(-1))===8&&!/(?:예상|판단|생각|짐작)함$/.test(m[0]))put(a,b,"see",STY,"추측으로 맺은 말입니다. 직접 본 모습으로 맺어 주세요.");});
+  }
   // 6) 임원 기간
   each(/(20\d\d)\. ?(\d\d?)\. ?(\d\d?)\.? ?([~\-–∼]) ?(?:(20\d\d)\. ?)?(\d\d?)\. ?(\d\d?)\.?/g,(m,a,b)=>{
     const near=t.slice(Math.max(0,a-40),a)+t.slice(b,b+15);if(!/회장|부장|차장|반장|임원|부원|자치회/.test(near)||vol) return;
@@ -700,7 +749,7 @@ function checkSheet(d){
     if(o&&(o.num!==r.num||o.name!==r.name)) put(r,r.area,r.sub,"see",ETC,r.t.slice(0,30)+"…",`${o.num?o.num+"번 ":""}${o.num?"":o.name} 학생과 글 전체가 똑같습니다.`);else if(!o)T.set(k,r);}
   return out;
 }
-if(typeof module!=="undefined") module.exports={setCouncil,hash,check,checkSheet,fixJosa,BLO,setVocab,WORDS,TYPOS,VOLS,near,BAT};
+if(typeof module!=="undefined") module.exports={setPeers,setCouncil,hash,check,checkSheet,fixJosa,BLO,setVocab,WORDS,TYPOS,VOLS,near,BAT};
 
 // 과목 담당. STAFF = [학년도, 학년, 학기, 과목, ""|"선택"|"정규외", [[반 목록(빈 목록 = 학년 전체), "담당, 담당"],...]]
 // 인터넷용은 build가 담당 이름을 지우고 넣는다
@@ -766,7 +815,8 @@ function chg(f){
 }
 const item=(f,acts,extra="")=>`<div class="f-item"><div>${chg(f)}${extra}<div>${esc(f.msg)}</div></div><div class="acts">${acts}</div></div>`;
 // [지적, 표시할 HTML]을 「꼭 고치기」와 「확인하기」로 묶는다
-const kinds=L=>["fix","see"].map(k=>{const M=L.filter(x=>x[0].lv===k);return M.length?`<div class="kind ${k}">${LV[k]} ${M.length}</div>${M.map(x=>x[1]).join("")}`:"";}).join("");
+// 확인할 것이 다섯을 넘으면 문체는 접어 둔다
+const kinds=L=>["fix","see"].map(k=>{const M=L.filter(x=>x[0].lv===k),y=M.length>5?M.filter(x=>x[0].type==="문체"):[],h=X=>X.map(x=>x[1]).join("");return M.length?`<div class="kind ${k}">${LV[k]} ${M.length}</div>${h(M.filter(x=>!y.includes(x)))}${y.length?`<details class="sty"><summary>문체 ${y.length}군데 보기 (과장, 부정적인 말, 추측)</summary>${h(y)}</details>`:""}`:"";}).join("");
 // 원고 위에 빨간펜으로 고친 말을 적듯 보여 준다
 function pen(r,f){
   const o=r.t.slice(f.a,f.b),n=f.rep;
@@ -825,7 +875,7 @@ function draw(){
 function load(d,src,file=""){
   D={recs:[],...d,src,file,ro:src==="pdf"};oldYears=false;
   D.recs.forEach((r,i)=>{r.id=i;r.brk??=[];if(!r.area)r.ask=true;if(r.ask)r.area=area();});D.ask=src==="text"||!!d.askTable||D.recs.some(r=>r.ask);
-  D.recs.forEach(run);D.sheet=src==="text"?[]:checkSheet({recs:[],vols:[],atts:[],blanks:[],...d}).filter(f=>!(/50자까지/.test(f.msg)&&past(f))); // 지난 학년은 글자 수 기준이 달랐다
+  setPeers([...D.recs,...(d.vols||[]),...(d.atts||[])]);D.recs.forEach(run);D.sheet=src==="text"?[]:checkSheet({recs:[],vols:[],atts:[],blanks:[],...d}).filter(f=>!(/50자까지/.test(f.msg)&&past(f))); // 지난 학년은 글자 수 기준이 달랐다
   const all=[...D.recs,...(d.vols||[])];D.multi=new Set(all.map(r=>r.cls)).size>1;D.years=new Set([...all,...(d.atts||[])].map(r=>r.yr).filter(Boolean)).size;
   D.all=all.concat(d.atts||[]);D.grades=new Set(D.all.map(r=>r.gr).filter(Boolean)).size;D.hasOld=D.all.some(r=>past(r)&&!r.old1);D.old1=[...new Set(D.all.filter(r=>r.old1).map(r=>r.file))];
   draw();
@@ -892,7 +942,7 @@ async function readPdf(f){
   // 나이스 양식이 아니면 쪽마다 한 덩어리로 본다
   return {recs:P.map((L,i)=>{const r={cls:"",num:"",name:`${i+1}쪽`,yr:0,area:"",sub:"",t:"",brk:[],page:i+1};L.forEach(l=>add(r,l.t));return r;}).filter(r=>r.t.trim().length>14)};
 }
-const NONE="점검할 글을 찾지 못했습니다. (독서활동은 책 이름이라 점검하지 않습니다.) 글이 있는 칸을 복사해 위 칸에 붙여 넣어 주세요.";
+const NONE="점검할 글을 찾지 못했습니다. (독서활동과 수상경력은 책 이름과 상 이름이라 점검하지 않습니다.) 글이 있는 칸을 복사해 위 칸에 붙여 넣어 주세요.";
 const why=e=>/^[가-힣]/.test(e.message)?e.message:"파일을 열지 못했습니다. 파일이 잠겨 있거나 손상되었는지 확인하시고, 안 되면 글을 복사해 붙여 넣어 주세요.";
 async function readFiles(files){
   files=[...files];if(!files.length)return;$("#txt").value="";
